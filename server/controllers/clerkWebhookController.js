@@ -1,5 +1,6 @@
 
 
+
 import { verifyWebhook } from "@clerk/express/webhooks";
 import LoginActivity from "../models/LoginActivity.js";
 
@@ -42,6 +43,51 @@ const getDevice = (userAgent = "") => {
     return `${os} (${type})`;
 };
 
+// Get approximate location using IP address
+const getLocationFromIP = async (ipAddress) => {
+    try {
+        if (
+            !ipAddress ||
+            ipAddress === "Unavailable" ||
+            ipAddress === "127.0.0.1" ||
+            ipAddress === "::1"
+        ) {
+            return "Unavailable";
+        }
+
+        const response = await fetch(
+            `https://ipwho.is/${encodeURIComponent(ipAddress)}`,
+            {
+                signal: AbortSignal.timeout(5000)
+            }
+        );
+
+        if (!response.ok) {
+            return "Unavailable";
+        }
+
+        const data = await response.json();
+
+        if (!data.success) {
+            return "Unavailable";
+        }
+
+        const locationParts = [
+            data.city,
+            data.region,
+            data.country
+        ].filter(Boolean);
+
+        return locationParts.length
+            ? locationParts.join(", ")
+            : "Unavailable";
+
+    } catch (error) {
+        console.error("IP Geolocation Error:", error.message);
+        return "Unavailable";
+    }
+};
+
 export const handleClerkWebhook = async (req, res) => {
     try {
         // Verify Clerk webhook signature
@@ -61,7 +107,7 @@ export const handleClerkWebhook = async (req, res) => {
                 });
             }
 
-            // Read request details from Clerk webhook
+            // Extract request details from Clerk webhook
             const httpRequest =
                 event.event_attributes?.http_request || {};
 
@@ -78,10 +124,10 @@ export const handleClerkWebhook = async (req, res) => {
             const ipAddress =
                 httpRequest.client_ip || "Unavailable";
 
-            // Clerk webhook does not guarantee city/country.
-            const location = "Unavailable";
+            // Get approximate location
+            const location = await getLocationFromIP(ipAddress);
 
-            // Save or update login activity
+            // Save login activity in MongoDB
             await LoginActivity.findOneAndUpdate(
                 {
                     clerkId: user_id,
@@ -109,7 +155,8 @@ export const handleClerkWebhook = async (req, res) => {
                 sessionId: id,
                 device,
                 browser,
-                ipAddress
+                ipAddress,
+                location
             });
         }
 
