@@ -1,0 +1,352 @@
+
+
+import User from "../models/User.js";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import Chat from "../models/Chat.js";
+
+// Generate JWT
+const generateToken = (id) => {
+    return jwt.sign({ id }, process.env.JWT_SECRET, {
+        expiresIn: "40d"
+    });
+};
+
+// API to register user
+export const registerUser = async (req, res) => {
+    const { name, email, password } = req.body;
+
+    try {
+        const userExists = await User.findOne({ email });
+
+        if (userExists) {
+            return res.json({
+                success: false,
+                message: "User already exists"
+            });
+        }
+
+        const user = await User.create({ name, email, password });
+        const token = generateToken(user._id);
+
+        return res.json({
+            success: true,
+            token
+        });
+
+    } catch (error) {
+        return res.json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+// API to login user
+export const loginUser = async (req, res) => {
+    const { email, password } = req.body;
+
+    try {
+        const user = await User.findOne({ email });
+
+        if (user) {
+            const isMatch = await bcrypt.compare(password, user.password);
+
+            if (isMatch) {
+                const token = generateToken(user._id);
+
+                return res.json({
+                    success: true,
+                    token
+                });
+            }
+        }
+
+        return res.json({
+            success: false,
+            message: "Invalid email or password"
+        });
+
+    } catch (error) {
+        return res.json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+// API to get user data
+export const getUser = async (req, res) => {
+    try {
+        const user = await User.findById(req.user._id)
+            .select("+chatPinHash -password");
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found"
+            });
+        }
+
+        const safeUser = user.toObject();
+
+        delete safeUser.chatPinHash;
+        delete safeUser.password;
+
+        safeUser.hasChatPin = Boolean(user.chatPinHash);
+
+        return res.status(200).json({
+            success: true,
+            user: safeUser
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+// API to setup 6-digit chat PIN
+export const setupChatPin = async (req, res) => {
+    try {
+        const { pin, confirmPin } = req.body;
+
+        if (!/^\d{6}$/.test(pin || "")) {
+            return res.status(400).json({
+                success: false,
+                message: "PIN must contain exactly 6 digits"
+            });
+        }
+
+        if (pin !== confirmPin) {
+            return res.status(400).json({
+                success: false,
+                message: "PINs do not match"
+            });
+        }
+
+        const user = await User.findById(req.user._id)
+            .select("+chatPinHash");
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found"
+            });
+        }
+
+        if (user.chatPinHash) {
+            return res.status(400).json({
+                success: false,
+                message: "Chat PIN is already configured"
+            });
+        }
+
+        user.chatPinHash = await bcrypt.hash(pin, 12);
+        await user.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Chat PIN setup successful"
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+// API to verify 6-digit chat PIN
+export const verifyChatPin = async (req, res) => {
+    try {
+        const { pin } = req.body;
+
+        if (!/^\d{6}$/.test(pin || "")) {
+            return res.status(400).json({
+                success: false,
+                message: "Enter a valid 6-digit PIN"
+            });
+        }
+
+        const user = await User.findById(req.user._id)
+            .select("+chatPinHash");
+
+        if (!user || !user.chatPinHash) {
+            return res.status(400).json({
+                success: false,
+                message: "Please setup your chat PIN first"
+            });
+        }
+
+        const isMatch = await bcrypt.compare(pin, user.chatPinHash);
+
+        if (!isMatch) {
+            return res.status(401).json({
+                success: false,
+                message: "Incorrect PIN"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "PIN verified successfully"
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+// API to change existing chat PIN
+export const changeChatPin = async (req, res) => {
+    try {
+        const { currentPin, newPin, confirmNewPin } = req.body;
+
+        // Validate current PIN
+        if (!/^\d{6}$/.test(currentPin || "")) {
+            return res.status(400).json({
+                success: false,
+                message: "Enter a valid current 6-digit PIN"
+            });
+        }
+
+        // Validate new PIN
+        if (!/^\d{6}$/.test(newPin || "")) {
+            return res.status(400).json({
+                success: false,
+                message: "New PIN must contain exactly 6 digits"
+            });
+        }
+
+        // Confirm new PIN
+        if (newPin !== confirmNewPin) {
+            return res.status(400).json({
+                success: false,
+                message: "New PINs do not match"
+            });
+        }
+
+        const user = await User.findById(req.user._id)
+            .select("+chatPinHash");
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found"
+            });
+        }
+
+        if (!user.chatPinHash) {
+            return res.status(400).json({
+                success: false,
+                message: "Please setup your chat PIN first"
+            });
+        }
+
+        // Verify current PIN
+        const isMatch = await bcrypt.compare(
+            currentPin,
+            user.chatPinHash
+        );
+
+        if (!isMatch) {
+            return res.status(401).json({
+                success: false,
+                message: "Current PIN is incorrect"
+            });
+        }
+
+        // Prevent using the same PIN
+        const isSamePin = await bcrypt.compare(
+            newPin,
+            user.chatPinHash
+        );
+
+        if (isSamePin) {
+            return res.status(400).json({
+                success: false,
+                message: "New PIN must be different from current PIN"
+            });
+        }
+
+        // Hash and save new PIN
+        user.chatPinHash = await bcrypt.hash(newPin, 12);
+        await user.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Chat PIN changed successfully"
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+// API to get all public images
+export const getPublishedImages = async (req, res) => {
+    try {
+        const userId = String(req.user._id);
+
+        const publishedImageMessages = await Chat.aggregate([
+            {
+                $match: {
+                    userId: userId
+                }
+            },
+            {
+                $unwind: "$messages"
+            },
+            {
+                $match: {
+                    "messages.isImage": true,
+                    "messages.isPublished": true
+                }
+            },
+            {
+                $sort: {
+                    "messages.timestamp": -1
+                }
+            },
+            {
+                $project: {
+                    _id: "$messages._id",
+                    imageUrl: "$messages.content",
+                    userName: "$userName"
+                }
+            }
+        ]);
+
+        return res.status(200).json({
+            success: true,
+            images: publishedImageMessages
+        });
+
+    } catch (error) {
+        console.error("Published Images Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+
+
+
+
+
+
+
+
