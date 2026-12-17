@@ -1,4 +1,6 @@
 
+
+
 import React, { useEffect, useRef, useState } from 'react'
 import { useClerk } from '@clerk/react'
 import { useAppContext } from '../context/AppContext'
@@ -20,7 +22,8 @@ const ChatBox = () => {
         axios,
         setUser,
         getChatUnlockHeaders,
-        chatPreferences
+        chatPreferences,
+        appearancePreferences
     } = useAppContext()
 
     const { openSignIn } = useClerk()
@@ -47,8 +50,10 @@ const ChatBox = () => {
     const soundNotifications = chatPreferences?.soundNotifications ?? false
 
     // Play notification sound
-    const playNotificationSound = () => {
+    const playNotificationSound = async () => {
         if (!soundNotifications) return
+
+        let audioContext
 
         try {
             const AudioContextClass =
@@ -56,7 +61,11 @@ const ChatBox = () => {
 
             if (!AudioContextClass) return
 
-            const audioContext = new AudioContextClass()
+            audioContext = new AudioContextClass()
+
+            if (audioContext.state === 'suspended') {
+                await audioContext.resume()
+            }
 
             const oscillator = audioContext.createOscillator()
             const gainNode = audioContext.createGain()
@@ -65,6 +74,7 @@ const ChatBox = () => {
             gainNode.connect(audioContext.destination)
 
             oscillator.type = 'sine'
+
             oscillator.frequency.setValueAtTime(
                 880,
                 audioContext.currentTime
@@ -89,6 +99,10 @@ const ChatBox = () => {
 
         } catch (error) {
             console.error('Notification sound error:', error)
+
+            if (audioContext && audioContext.state !== 'closed') {
+                audioContext.close()
+            }
         }
     }
 
@@ -382,7 +396,13 @@ const ChatBox = () => {
     // Enter to Send preference
     const handlePromptKeyDown = (e) => {
 
+        // Do not submit while composing Hindi/other IME text
+        if (e.nativeEvent?.isComposing || e.nativeEvent?.keyCode === 229) {
+            return
+        }
+
         if (e.key === 'Enter' && !e.shiftKey && enterToSend) {
+
             e.preventDefault()
 
             if (!loading) {
@@ -427,7 +447,11 @@ const ChatBox = () => {
         <div className='flex-1 flex flex-col justify-between m-5 md:m-10 xl:mx-30 max-md:mt-14 2xl:pr-40'>
 
             {/* Chat Messages */}
-            <div ref={containerRef} className='flex-1 mb-5 overflow-y-scroll'>
+            <div
+                ref={containerRef}
+                className='flex-1 mb-5 overflow-y-scroll rounded-xl transition-colors duration-200'
+                style={{ backgroundColor: 'var(--chat-background)' }}
+            >
 
                 {messages.length === 0 && (
                     <div className='h-full flex flex-col items-center justify-center gap-2 text-primary'>
@@ -445,17 +469,22 @@ const ChatBox = () => {
                     </div>
                 )}
 
-                {messages.map((message, index) => (
-                    <Message key={index} message={message} />
-                ))}
+                <div
+                    className='flex flex-col'
+                    style={{ gap: appearancePreferences?.chatDensity === 'compact' ? '8px' : '16px' }}
+                >
+                    {messages.map((message, index) => (
+                        <Message key={index} message={message} />
+                    ))}
 
-                {loading && (
+                    {loading && (
                     <div className='loader flex items-center gap-1.5'>
                         <div className='w-1.5 h-1.5 rounded-full bg-gray-500 dark:bg-white animate-bounce'></div>
                         <div className='w-1.5 h-1.5 rounded-full bg-gray-500 dark:bg-white animate-bounce'></div>
                         <div className='w-1.5 h-1.5 rounded-full bg-gray-500 dark:bg-white animate-bounce'></div>
                     </div>
-                )}
+                    )}
+                </div>
 
             </div>
 
@@ -586,7 +615,11 @@ const ChatBox = () => {
                 {/* Prompt Input */}
                 <form
                     onSubmit={onSubmit}
-                    className='bg-primary/20 dark:bg-[#583C79]/30 border border-primary dark:border-[#80609F]/30 rounded-2xl w-full p-3 pl-4 flex gap-4 items-end'
+                    className='rounded-2xl w-full p-3 pl-4 flex gap-4 items-end transition-colors duration-200'
+                    style={{
+                        backgroundColor: 'color-mix(in srgb, var(--accent-color) 14%, transparent)',
+                        border: '1px solid color-mix(in srgb, var(--accent-color) 55%, transparent)'
+                    }}
                 >
 
                     {/* Upload Button */}
@@ -676,4 +709,3 @@ const ChatBox = () => {
 }
 
 export default ChatBox
-

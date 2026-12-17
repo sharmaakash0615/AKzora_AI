@@ -1,5 +1,3 @@
-
-
 import User from "../models/User.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
@@ -292,6 +290,225 @@ export const changeChatPin = async (req, res) => {
         });
     }
 };
+
+
+ // API to update user profile
+export const updateUserProfile = async (req, res) => {
+    try {
+        const { name, mobile } = req.body;
+
+        // Validate name
+        if (name !== undefined) {
+            if (
+                typeof name !== "string" ||
+                name.trim().length < 2 ||
+                name.trim().length > 50
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Name must be between 2 and 50 characters"
+                });
+            }
+
+            req.user.name = name.trim();
+        }
+
+        // Validate mobile number
+        if (mobile !== undefined) {
+            if (
+                typeof mobile !== "string" ||
+                (mobile.trim() !== "" &&
+                    !/^[0-9+\-\s()]{7,20}$/.test(mobile.trim()))
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Please enter a valid mobile number"
+                });
+            }
+
+            req.user.mobile = mobile.trim();
+        }
+
+        await req.user.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Profile updated successfully",
+            user: {
+                _id: req.user._id,
+                name: req.user.name,
+                email: req.user.email,
+                mobile: req.user.mobile,
+                credits: req.user.credits,
+                plan: req.user.plan
+            }
+        });
+
+    } catch (error) {
+        console.error("Update User Profile Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+
+
+// API to update Settings preferences
+export const updateSettingsPreferences = async (req, res) => {
+    try {
+        const {
+            appearancePreferences,
+            chatPreferences,
+            notificationPreferences
+        } = req.body;
+
+        const allowedAppearance = {
+            theme: ["light", "dark", "system"],
+            accentColor: ["blue", "purple", "green", "orange", "rose"],
+            fontSize: ["small", "medium", "large"],
+            chatDensity: ["compact", "comfortable"],
+            chatBackground: ["default", "gray", "warm"]
+        };
+
+        const allowedChat = [
+            "enterToSend",
+            "autoScroll",
+            "soundNotifications"
+        ];
+
+        const allowedNotifications = [
+            "emailNotifications",
+            "securityAlerts",
+            "productUpdates",
+            "promotionalEmails",
+            "inAppNotifications"
+        ];
+
+        const isPlainObject = (value) =>
+            value !== null &&
+            typeof value === "object" &&
+            !Array.isArray(value);
+
+        // Validate request objects
+        if (
+            (appearancePreferences !== undefined &&
+                !isPlainObject(appearancePreferences)) ||
+            (chatPreferences !== undefined &&
+                !isPlainObject(chatPreferences)) ||
+            (notificationPreferences !== undefined &&
+                !isPlainObject(notificationPreferences))
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid preferences data"
+            });
+        }
+
+        // Validate appearance preferences
+        if (appearancePreferences) {
+            for (const [key, value] of Object.entries(appearancePreferences)) {
+                if (
+                    !allowedAppearance[key] ||
+                    !allowedAppearance[key].includes(value)
+                ) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Invalid appearance preference: ${key}`
+                    });
+                }
+            }
+        }
+
+        // Validate chat preferences
+        if (chatPreferences) {
+            for (const [key, value] of Object.entries(chatPreferences)) {
+                if (key === "defaultModel") {
+                    if (
+                        typeof value !== "string" ||
+                        !value.trim() ||
+                        value.length > 100
+                    ) {
+                        return res.status(400).json({
+                            success: false,
+                            message: "Invalid default model"
+                        });
+                    }
+                } else if (
+                    !allowedChat.includes(key) ||
+                    typeof value !== "boolean"
+                ) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Invalid chat preference: ${key}`
+                    });
+                }
+            }
+        }
+
+        // Validate notification preferences
+        if (notificationPreferences) {
+            for (const [key, value] of Object.entries(notificationPreferences)) {
+                if (
+                    !allowedNotifications.includes(key) ||
+                    typeof value !== "boolean"
+                ) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Invalid notification preference: ${key}`
+                    });
+                }
+            }
+        }
+
+        // Save appearance preferences
+        if (appearancePreferences) {
+            for (const [key, value] of Object.entries(appearancePreferences)) {
+                req.user.set(`appearancePreferences.${key}`, value);
+            }
+        }
+
+        // Save chat preferences
+        if (chatPreferences) {
+            for (const [key, value] of Object.entries(chatPreferences)) {
+                req.user.set(
+                    `chatPreferences.${key}`,
+                    key === "defaultModel" ? value.trim() : value
+                );
+            }
+        }
+
+        // Save notification preferences
+        if (notificationPreferences) {
+            for (const [key, value] of Object.entries(notificationPreferences)) {
+                req.user.set(`notificationPreferences.${key}`, value);
+            }
+        }
+
+        await req.user.save({ validateModifiedOnly: true });
+
+        return res.status(200).json({
+            success: true,
+            message: "Settings preferences updated successfully",
+            preferences: {
+                appearancePreferences: req.user.appearancePreferences,
+                chatPreferences: req.user.chatPreferences,
+                notificationPreferences: req.user.notificationPreferences
+            }
+        });
+
+    } catch (error) {
+        console.error("Update Settings Preferences Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
 
 // API to get all public images
 export const getPublishedImages = async (req, res) => {

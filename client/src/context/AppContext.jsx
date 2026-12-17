@@ -1,9 +1,9 @@
-
 import {
     createContext,
     useContext,
     useEffect,
-    useState
+    useState,
+    useCallback
 } from "react";
 
 import { useNavigate } from "react-router-dom";
@@ -16,67 +16,94 @@ axios.defaults.baseURL = import.meta.env.VITE_BACKEND_URL;
 
 const AppContext = createContext();
 
-// Default Chat Preferences
+const defaultAppearancePreferences = {
+    theme: "light",
+    accentColor: "blue",
+    fontSize: "medium",
+    chatDensity: "comfortable",
+    chatBackground: "default"
+};
+
 const defaultChatPreferences = {
     enterToSend: true,
     autoScroll: true,
-    soundNotifications: false
+    soundNotifications: false,
+    defaultModel: "default"
+};
+
+const defaultNotificationPreferences = {
+    emailNotifications: true,
+    securityAlerts: true,
+    productUpdates: false,
+    promotionalEmails: false,
+    inAppNotifications: true
 };
 
 export const AppContextProvider = ({ children }) => {
-
     const navigate = useNavigate();
 
-    // Clerk authentication
     const {
         isLoaded,
         isSignedIn,
         getToken
     } = useAuth();
 
-    // Application states
+    // User and authentication
     const [user, setUser] = useState(null);
     const [token, setToken] = useState(null);
+    const [loadingUser, setLoadingUser] = useState(true);
 
+    // Chats
     const [chats, setChats] = useState([]);
     const [selectedChat, setSelectedChat] = useState(null);
 
-    // Locked chat tokens: memory only, never localStorage
+    // Locked chat tokens: memory only
     const [chatUnlockTokens, setChatUnlockTokens] = useState({});
 
-    // Theme preference: light, dark or system
-    const [theme, setTheme] = useState(() => {
-        const savedTheme = localStorage.getItem("theme");
+    // Appearance preferences
+    const [appearancePreferences, setAppearancePreferences] = useState(() => {
+        try {
+            const savedTheme = localStorage.getItem("theme");
 
-        return ["light", "dark", "system"].includes(savedTheme)
-            ? savedTheme
-            : "light";
+            return {
+                ...defaultAppearancePreferences,
+                theme: ["light", "dark", "system"].includes(savedTheme)
+                    ? savedTheme
+                    : "light"
+            };
+        } catch {
+            return defaultAppearancePreferences;
+        }
     });
 
-    // Chat Preferences
-    const [chatPreferences, setChatPreferences] = useState(() => {
+    // Chat preferences
+    const [chatPreferencesState, setChatPreferencesState] = useState(() => {
         try {
-            const savedPreferences = localStorage.getItem("chatPreferences");
+            const saved = localStorage.getItem("chatPreferences");
 
-            return savedPreferences
+            return saved
                 ? {
                     ...defaultChatPreferences,
-                    ...JSON.parse(savedPreferences)
+                    ...JSON.parse(saved)
                 }
                 : defaultChatPreferences;
-
         } catch (error) {
-            console.error("Unable to load chat preferences:", error);
+            console.error("Chat preference loading error:", error);
             return defaultChatPreferences;
         }
     });
 
-    const [loadingUser, setLoadingUser] = useState(true);
+    // Notification preferences
+    const [notificationPreferences, setNotificationPreferences] = useState(
+        defaultNotificationPreferences
+    );
 
+    const [savingSettings, setSavingSettings] = useState(false);
 
-    // Get Clerk authentication headers
-    const getAuthHeaders = async () => {
+    const theme = appearancePreferences.theme;
 
+    // Authentication headers
+    const getAuthHeaders = useCallback(async () => {
         if (!isLoaded || !isSignedIn) {
             return {};
         }
@@ -90,15 +117,134 @@ export const AppContextProvider = ({ children }) => {
         return {
             Authorization: `Bearer ${sessionToken}`
         };
+    }, [isLoaded, isSignedIn, getToken]);
+
+    // Save preferences to MongoDB
+    const saveSettingsPreferences = async (updates) => {
+        try {
+            if (!isSignedIn) {
+                toast.error("Please sign in to save settings.");
+                return false;
+            }
+
+            setSavingSettings(true);
+
+            const headers = await getAuthHeaders();
+
+            const { data } = await axios.patch(
+                "/api/user/settings/preferences",
+                updates,
+                { headers }
+            );
+
+            if (!data.success) {
+                throw new Error(data.message || "Unable to save settings.");
+            }
+
+            const saved = data.preferences;
+
+            if (saved?.appearancePreferences) {
+                setAppearancePreferences(prev => ({
+                    ...prev,
+                    ...saved.appearancePreferences
+                }));
+            }
+
+            if (saved?.chatPreferences) {
+                setChatPreferencesState(prev => ({
+                    ...prev,
+                    ...saved.chatPreferences
+                }));
+            }
+
+            if (saved?.notificationPreferences) {
+                setNotificationPreferences(prev => ({
+                    ...prev,
+                    ...saved.notificationPreferences
+                }));
+            }
+
+            return true;
+
+        } catch (error) {
+            console.error("Save Settings Error:", error);
+
+            toast.error(
+                error.response?.data?.message ||
+                error.message ||
+                "Unable to save settings."
+            );
+
+            return false;
+
+        } finally {
+            setSavingSettings(false);
+        }
     };
 
+    // Update theme and persist it
+    const setTheme = async (nextTheme) => {
+        if (!["light", "dark", "system"].includes(nextTheme)) {
+            return false;
+        }
+
+        const previousTheme = appearancePreferences.theme;
+
+        setAppearancePreferences(prev => ({
+            ...prev,
+            theme: nextTheme
+        }));
+
+        const success = await saveSettingsPreferences({
+            appearancePreferences: {
+                theme: nextTheme
+            }
+        });
+
+        if (!success) {
+            setAppearancePreferences(prev => ({
+                ...prev,
+                theme: previousTheme
+            }));
+        }
+
+        return success;
+    };
+
+    // Update chat preferences
+    const setChatPreferences = (updater) => {
+        setChatPreferencesState(prev => {
+            const next = typeof updater === "function"
+                ? updater(prev)
+                : updater;
+
+            return next;
+        });
+    };
+
+    // Save individual chat preference
+    const updateChatPreferences = async (updates) => {
+        const previous = chatPreferencesState;
+
+        setChatPreferencesState(prev => ({
+            ...prev,
+            ...updates
+        }));
+
+        const success = await saveSettingsPreferences({
+            chatPreferences: updates
+        });
+
+        if (!success) {
+            setChatPreferencesState(previous);
+        }
+
+        return success;
+    };
 
     // Get headers for a particular chat
-    // Adds the chat-specific unlock token when available.
     const getChatUnlockHeaders = async (chatId) => {
-
         const headers = await getAuthHeaders();
-
         const unlockToken = chatUnlockTokens[chatId];
 
         if (unlockToken) {
@@ -108,12 +254,9 @@ export const AppContextProvider = ({ children }) => {
         return headers;
     };
 
-
-    // Unlock a locked chat using the user's 6-digit PIN
+    // Unlock a locked chat
     const unlockChat = async (chatId, pin) => {
-
         try {
-
             if (!chatId) {
                 toast.error("Chat ID is missing.");
                 return { success: false };
@@ -128,10 +271,7 @@ export const AppContextProvider = ({ children }) => {
 
             const { data } = await axios.post(
                 "/api/chat/unlock",
-                {
-                    chatId,
-                    pin
-                },
+                { chatId, pin },
                 { headers }
             );
 
@@ -140,18 +280,13 @@ export const AppContextProvider = ({ children }) => {
                 return { success: false };
             }
 
-            // Store token in React memory only
             setChatUnlockTokens(prev => ({
                 ...prev,
                 [chatId]: data.unlockToken
             }));
 
-            // Update selected chat messages
             setSelectedChat(prev => {
-
-                if (prev?._id !== chatId) {
-                    return prev;
-                }
+                if (prev?._id !== chatId) return prev;
 
                 return {
                     ...prev,
@@ -160,7 +295,6 @@ export const AppContextProvider = ({ children }) => {
                 };
             });
 
-            // Update chat list
             setChats(prev =>
                 prev.map(chat =>
                     chat._id === chatId
@@ -181,7 +315,6 @@ export const AppContextProvider = ({ children }) => {
             };
 
         } catch (error) {
-
             toast.error(
                 error.response?.data?.message ||
                 error.message ||
@@ -192,26 +325,18 @@ export const AppContextProvider = ({ children }) => {
         }
     };
 
-
-    // Remove unlock token for a particular chat
+    // Clear a chat unlock token
     const clearChatUnlockToken = (chatId) => {
-
         setChatUnlockTokens(prev => {
-
-            const updatedTokens = { ...prev };
-
-            delete updatedTokens[chatId];
-
-            return updatedTokens;
+            const updated = { ...prev };
+            delete updated[chatId];
+            return updated;
         });
     };
 
-
-    // Fetch MongoDB user profile
+    // Fetch MongoDB user and preferences
     const fetchUser = async () => {
-
         try {
-
             const headers = await getAuthHeaders();
 
             const { data } = await axios.get(
@@ -220,14 +345,35 @@ export const AppContextProvider = ({ children }) => {
             );
 
             if (data.success) {
-                setUser(data.user);
+                const fetchedUser = data.user;
+
+                setUser(fetchedUser);
+
+                const appearance = {
+                    ...defaultAppearancePreferences,
+                    ...(fetchedUser.appearancePreferences || {})
+                };
+
+                const chat = {
+                    ...defaultChatPreferences,
+                    ...(fetchedUser.chatPreferences || {})
+                };
+
+                const notifications = {
+                    ...defaultNotificationPreferences,
+                    ...(fetchedUser.notificationPreferences || {})
+                };
+
+                setAppearancePreferences(appearance);
+                setChatPreferencesState(chat);
+                setNotificationPreferences(notifications);
+
             } else {
                 setUser(null);
                 toast.error(data.message);
             }
 
         } catch (error) {
-
             setUser(null);
 
             toast.error(
@@ -238,12 +384,9 @@ export const AppContextProvider = ({ children }) => {
         }
     };
 
-
-    // Create a new chat and return its data
+    // Create a new chat
     const createNewChat = async () => {
-
         try {
-
             if (!isSignedIn) {
                 toast("Please sign in to start a new chat.");
                 return null;
@@ -263,13 +406,10 @@ export const AppContextProvider = ({ children }) => {
                 return null;
             }
 
-            // Backend should return the newly created chat object.
             const createdChat =
                 data.chat ||
                 data.createdChat ||
                 (data.chatId ? { _id: data.chatId } : null);
-
-            await fetchUsersChats();
 
             if (!createdChat?._id) {
                 toast.error(
@@ -278,10 +418,26 @@ export const AppContextProvider = ({ children }) => {
                 return null;
             }
 
-            return createdChat;
+            // Refresh the chat list, then explicitly select the chat just created.
+            // fetchUsersChats may otherwise keep the previously selected chat active.
+            const refreshedChats = await fetchUsersChats();
+
+            const newlyCreatedChat =
+                refreshedChats.find(
+                    chat => String(chat._id) === String(createdChat._id)
+                ) || {
+                    ...createdChat,
+                    messages: Array.isArray(createdChat.messages)
+                        ? createdChat.messages
+                        : []
+                };
+
+            setSelectedChat(newlyCreatedChat);
+            navigate("/");
+
+            return newlyCreatedChat;
 
         } catch (error) {
-
             toast.error(
                 error.response?.data?.message ||
                 error.message ||
@@ -292,12 +448,9 @@ export const AppContextProvider = ({ children }) => {
         }
     };
 
-
     // Fetch all user's chats
     const fetchUsersChats = async () => {
-
         try {
-
             if (!isSignedIn || !user) {
                 setChats([]);
                 setSelectedChat(null);
@@ -318,7 +471,6 @@ export const AppContextProvider = ({ children }) => {
 
             let userChats = data.chats || [];
 
-            // Never automatically select a locked chat.
             const availableChats = userChats.filter(
                 chat => !chat.isLocked
             );
@@ -326,8 +478,6 @@ export const AppContextProvider = ({ children }) => {
             setChats(userChats);
 
             setSelectedChat(prev => {
-
-                // Preserve the currently selected unlocked chat.
                 if (
                     prev?._id &&
                     availableChats.some(chat => chat._id === prev._id)
@@ -337,27 +487,22 @@ export const AppContextProvider = ({ children }) => {
                     );
                 }
 
-                // Otherwise select the first unlocked chat.
                 return availableChats[0] || null;
             });
 
-            // Create the first chat if the user has no chats.
             if (userChats.length === 0) {
-
                 const createResponse = await axios.get(
                     "/api/chat/create",
                     { headers }
                 );
 
                 if (createResponse.data.success) {
-
                     const updatedChats = await axios.get(
                         "/api/chat/get",
                         { headers }
                     );
 
                     if (updatedChats.data.success) {
-
                         userChats = updatedChats.data.chats || [];
 
                         setChats(userChats);
@@ -372,7 +517,6 @@ export const AppContextProvider = ({ children }) => {
             return userChats;
 
         } catch (error) {
-
             toast.error(
                 error.response?.data?.message ||
                 error.message ||
@@ -383,12 +527,110 @@ export const AppContextProvider = ({ children }) => {
         }
     };
 
+    // Delete all chat history
+    const deleteAllChats = async () => {
+        try {
+            if (!isSignedIn) {
+                toast.error("Please sign in to delete chat history.");
+                return { success: false };
+            }
 
-    // Apply selected theme to the entire application
+            const headers = await getAuthHeaders();
+
+            const { data } = await axios.delete(
+                "/api/chat/delete-all",
+                { headers }
+            );
+
+            if (!data.success) {
+                toast.error(data.message || "Unable to delete chat history.");
+                return { success: false };
+            }
+
+            setChats([]);
+            setSelectedChat(null);
+            setChatUnlockTokens({});
+
+            toast.success(
+                data.message || "All chat history deleted successfully."
+            );
+
+            return {
+                success: true,
+                deletedCount: data.deletedCount ?? 0
+            };
+
+        } catch (error) {
+            toast.error(
+                error.response?.data?.message ||
+                error.message ||
+                "Unable to delete chat history."
+            );
+
+            return { success: false };
+        }
+    };
+
+    // Export user data
+    const exportMyData = async () => {
+        try {
+            if (!isSignedIn) {
+                toast.error("Please sign in to export your data.");
+                return { success: false };
+            }
+
+            const headers = await getAuthHeaders();
+
+            const { data } = await axios.get(
+                "/api/chat/export",
+                { headers }
+            );
+
+            if (!data.success || !data.data) {
+                toast.error(data.message || "Unable to export your data.");
+                return { success: false };
+            }
+
+            const jsonData = JSON.stringify(data.data, null, 2);
+
+            const blob = new Blob([jsonData], {
+                type: "application/json"
+            });
+
+            const downloadUrl = window.URL.createObjectURL(blob);
+            const link = document.createElement("a");
+
+            link.href = downloadUrl;
+            link.download = `akzora-ai-data-${new Date()
+                .toISOString()
+                .slice(0, 10)}.json`;
+
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+
+            window.URL.revokeObjectURL(downloadUrl);
+
+            toast.success("Your data has been exported successfully.");
+
+            return { success: true };
+
+        } catch (error) {
+            console.error("Export My Data Error:", error);
+
+            toast.error(
+                error.response?.data?.message ||
+                error.message ||
+                "Unable to export your data."
+            );
+
+            return { success: false };
+        }
+    };
+
+    // Apply theme to application
     useEffect(() => {
-
         const applyTheme = () => {
-
             const systemPrefersDark =
                 window.matchMedia?.("(prefers-color-scheme: dark)").matches;
 
@@ -402,31 +644,23 @@ export const AppContextProvider = ({ children }) => {
             );
         };
 
-        // Save user's theme preference
         localStorage.setItem("theme", theme);
-
-        // Apply theme immediately
         applyTheme();
 
-        // Listen for operating system theme changes
         const mediaQuery = window.matchMedia?.(
             "(prefers-color-scheme: dark)"
         );
 
         if (theme === "system" && mediaQuery) {
-
             if (mediaQuery.addEventListener) {
                 mediaQuery.addEventListener("change", applyTheme);
             } else {
-                // Compatibility with older browsers
                 mediaQuery.addListener(applyTheme);
             }
         }
 
         return () => {
-
             if (theme === "system" && mediaQuery) {
-
                 if (mediaQuery.removeEventListener) {
                     mediaQuery.removeEventListener("change", applyTheme);
                 } else {
@@ -434,32 +668,33 @@ export const AppContextProvider = ({ children }) => {
                 }
             }
         };
-
     }, [theme]);
 
-
-    // Save Chat Preferences in localStorage
+    // Apply accent color, font size and chat density
     useEffect(() => {
+        const root = document.documentElement;
 
+        root.dataset.accent = appearancePreferences.accentColor;
+        root.dataset.fontSize = appearancePreferences.fontSize;
+        root.dataset.chatDensity = appearancePreferences.chatDensity;
+        root.dataset.chatBackground = appearancePreferences.chatBackground;
+    }, [appearancePreferences]);
+
+    // Save chat preferences locally for backward compatibility
+    useEffect(() => {
         localStorage.setItem(
             "chatPreferences",
-            JSON.stringify(chatPreferences)
+            JSON.stringify(chatPreferencesState)
         );
+    }, [chatPreferencesState]);
 
-    }, [chatPreferences]);
-
-
-    // Handle Clerk authentication state
+    // Clerk authentication synchronization
     useEffect(() => {
-
         const syncAuthentication = async () => {
-
             if (!isLoaded) return;
 
             if (isSignedIn) {
-
                 try {
-
                     const sessionToken = await getToken();
 
                     setToken(sessionToken);
@@ -467,11 +702,7 @@ export const AppContextProvider = ({ children }) => {
                     await fetchUser();
 
                 } catch (error) {
-
-                    console.error(
-                        "Authentication sync error:",
-                        error
-                    );
+                    console.error("Authentication sync error:", error);
 
                     setUser(null);
                     setToken(null);
@@ -479,39 +710,34 @@ export const AppContextProvider = ({ children }) => {
                 }
 
             } else {
-
                 setUser(null);
                 setToken(null);
                 setChats([]);
                 setSelectedChat(null);
-
-                // Clear all locked chat unlock tokens on logout
                 setChatUnlockTokens({});
+
+                setAppearancePreferences(defaultAppearancePreferences);
+                setChatPreferencesState(defaultChatPreferences);
+                setNotificationPreferences(defaultNotificationPreferences);
             }
 
             setLoadingUser(false);
         };
 
         syncAuthentication();
-
     }, [isLoaded, isSignedIn]);
 
-
-    // Fetch chats after user profile is loaded
+    // Fetch chats after profile loads
     useEffect(() => {
-
         if (user && isSignedIn) {
             fetchUsersChats();
         } else {
             setChats([]);
             setSelectedChat(null);
         }
-
     }, [user, isSignedIn]);
 
-
     const value = {
-
         navigate,
 
         user,
@@ -533,16 +759,30 @@ export const AppContextProvider = ({ children }) => {
         selectedChat,
         setSelectedChat,
 
-        // Global theme settings
+        // Appearance
         theme,
         setTheme,
+        appearancePreferences,
+        setAppearancePreferences,
 
-        // Global Chat Preferences
-        chatPreferences,
+        // Chat preferences
+        chatPreferences: chatPreferencesState,
         setChatPreferences,
+        updateChatPreferences,
 
+        // Notifications
+        notificationPreferences,
+        setNotificationPreferences,
+
+        // Settings persistence
+        saveSettingsPreferences,
+        savingSettings,
+
+        // Chat operations
         createNewChat,
         fetchUsersChats,
+        deleteAllChats,
+        exportMyData,
 
         // Locked chat functionality
         chatUnlockTokens,
@@ -553,14 +793,12 @@ export const AppContextProvider = ({ children }) => {
         axios
     };
 
-
     return (
         <AppContext.Provider value={value}>
             {children}
         </AppContext.Provider>
     );
-
 };
 
-
 export const useAppContext = () => useContext(AppContext);
+

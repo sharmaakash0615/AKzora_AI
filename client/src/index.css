@@ -1,19 +1,121 @@
+
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&family=Playfair:ital,opsz,wght@0,5..1200,300..900;1,5..1200,300..900&display=swap');
 
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-*{
+* {
     font-family: "Outfit", sans-serif;
 }
-@theme
- {
+
+@theme {
     --color-primary: #E6CCFF;
 }
+
+
+   /* APPEARANCE PREFERENCES */
+
+
+:root {
+    --accent-color: #3B82F6;
+    --accent-hover: #2563EB;
+    --app-font-size: 16px;
+    --chat-message-gap: 16px;
+    --chat-background: transparent;
+}
+
+/* Accent Colors */
+
+:root[data-accent="blue"] {
+    --accent-color: #3B82F6;
+    --accent-hover: #2563EB;
+}
+
+:root[data-accent="purple"] {
+    --accent-color: #8B5CF6;
+    --accent-hover: #7C3AED;
+}
+
+:root[data-accent="green"] {
+    --accent-color: #22C55E;
+    --accent-hover: #16A34A;
+}
+
+:root[data-accent="orange"] {
+    --accent-color: #F97316;
+    --accent-hover: #EA580C;
+}
+
+:root[data-accent="rose"] {
+    --accent-color: #F43F5E;
+    --accent-hover: #E11D48;
+}
+
+/* Runtime primary color */
+
+:root {
+    --color-primary: var(--accent-color);
+}
+
+/* Font Size */
+
+:root[data-font-size="small"] {
+    --app-font-size: 14px;
+}
+
+:root[data-font-size="medium"] {
+    --app-font-size: 16px;
+}
+
+:root[data-font-size="large"] {
+    --app-font-size: 18px;
+}
+
+body {
+    font-size: var(--app-font-size);
+}
+
+/* Chat Density */
+
+:root[data-chat-density="compact"] {
+    --chat-message-gap: 8px;
+}
+
+:root[data-chat-density="comfortable"] {
+    --chat-message-gap: 16px;
+}
+
+/* Chat Background */
+
+:root[data-chat-background="default"] {
+    --chat-background: transparent;
+}
+
+:root[data-chat-background="gray"] {
+    --chat-background: #F1F5F9;
+}
+
+:root.dark[data-chat-background="gray"] {
+    --chat-background: #27272A;
+}
+
+:root[data-chat-background="warm"] {
+    --chat-background: #FFF7ED;
+}
+
+:root.dark[data-chat-background="warm"] {
+    --chat-background: #29211B;
+}
+
+/* ================================
+   EXISTING STYLES
+================================ */
+
 ::-webkit-scrollbar {
     display: none;
 }
+
 .reset-tw :not(pre):not(code) {
     all: revert;
 }

@@ -8,6 +8,7 @@
 
 
 
+
 import Chat from "../models/Chat.js";
 import User from "../models/User.js";
 import bcrypt from "bcryptjs";
@@ -330,7 +331,7 @@ export const unlockChat = async (req, res) => {
 };
 
 
-// Delete a chat
+// Delete a single chat
 export const deleteChat = async (req, res) => {
     try {
         const userId = req.user._id;
@@ -366,6 +367,90 @@ export const deleteChat = async (req, res) => {
         return res.status(500).json({
             success: false,
             message: "Unable to delete chat."
+        });
+    }
+};
+
+
+// Delete all chats of logged-in user
+export const deleteAllChats = async (req, res) => {
+    try {
+        const userId = req.user._id;
+
+        const result = await Chat.deleteMany({ userId });
+
+        return res.status(200).json({
+            success: true,
+            message: "All chats deleted successfully.",
+            deletedCount: result.deletedCount
+        });
+
+    } catch (error) {
+        console.error("Delete All Chats Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to delete all chats."
+        });
+    }
+};
+
+
+// Export all chat data of logged-in user
+export const exportMyData = async (req, res) => {
+    try {
+        const userId = req.user._id;
+
+        const chats = await Chat.find({ userId })
+            .sort({ createdAt: 1 })
+            .lean();
+
+        const exportData = {
+            exportInfo: {
+                application: "Akzora AI",
+                exportType: "User Data Export",
+                exportedAt: new Date().toISOString(),
+                format: "JSON"
+            },
+
+            account: {
+                userId: String(userId),
+                name: req.user.name || "User"
+            },
+
+            chats: chats.map(chat => ({
+                chatId: String(chat._id),
+                name: chat.name,
+                userName: chat.userName,
+                messages: chat.messages || [],
+                isPinned: chat.isPinned || false,
+                isLocked: chat.isLocked || false,
+                createdAt: chat.createdAt,
+                updatedAt: chat.updatedAt
+            })),
+
+            summary: {
+                totalChats: chats.length,
+                totalMessages: chats.reduce(
+                    (total, chat) =>
+                        total + (chat.messages?.length || 0),
+                    0
+                )
+            }
+        };
+
+        return res.status(200).json({
+            success: true,
+            message: "Your data has been exported successfully.",
+            data: exportData
+        });
+
+    } catch (error) {
+        console.error("Export My Data Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to export your data."
         });
     }
 };

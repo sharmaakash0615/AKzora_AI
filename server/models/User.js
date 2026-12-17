@@ -1,5 +1,4 @@
 
-
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 
@@ -9,30 +8,108 @@ const purchasedCreditPackSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
-
     totalCredits: {
       type: Number,
       required: true,
       min: 0,
     },
-
     remainingCredits: {
       type: Number,
       required: true,
       min: 0,
     },
-
     purchasedAt: {
       type: Date,
       default: Date.now,
     },
-
     expiresAt: {
       type: Date,
       required: true,
     },
   },
   { _id: true }
+);
+
+// Appearance preferences
+const appearancePreferencesSchema = new mongoose.Schema(
+  {
+    theme: {
+      type: String,
+      enum: ["light", "dark", "system"],
+      default: "light",
+    },
+    accentColor: {
+      type: String,
+      enum: ["blue", "purple", "green", "orange", "rose"],
+      default: "blue",
+    },
+    fontSize: {
+      type: String,
+      enum: ["small", "medium", "large"],
+      default: "medium",
+    },
+    chatDensity: {
+      type: String,
+      enum: ["compact", "comfortable"],
+      default: "comfortable",
+    },
+    chatBackground: {
+      type: String,
+      enum: ["default", "gray", "warm"],
+      default: "default",
+    },
+  },
+  { _id: false }
+);
+
+// Chat preferences
+const chatPreferencesSchema = new mongoose.Schema(
+  {
+    enterToSend: {
+      type: Boolean,
+      default: true,
+    },
+    autoScroll: {
+      type: Boolean,
+      default: true,
+    },
+    soundNotifications: {
+      type: Boolean,
+      default: false,
+    },
+    defaultModel: {
+      type: String,
+      default: "default",
+    },
+  },
+  { _id: false }
+);
+
+// Notification preferences
+const notificationPreferencesSchema = new mongoose.Schema(
+  {
+    emailNotifications: {
+      type: Boolean,
+      default: true,
+    },
+    securityAlerts: {
+      type: Boolean,
+      default: true,
+    },
+    productUpdates: {
+      type: Boolean,
+      default: false,
+    },
+    promotionalEmails: {
+      type: Boolean,
+      default: false,
+    },
+    inAppNotifications: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  { _id: false }
 );
 
 const userSchema = new mongoose.Schema(
@@ -63,6 +140,22 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       default: undefined,
+    },
+
+    // Settings preferences
+    appearancePreferences: {
+      type: appearancePreferencesSchema,
+      default: () => ({}),
+    },
+
+    chatPreferences: {
+      type: chatPreferencesSchema,
+      default: () => ({}),
+    },
+
+    notificationPreferences: {
+      type: notificationPreferencesSchema,
+      default: () => ({}),
     },
 
     // Legacy credits field

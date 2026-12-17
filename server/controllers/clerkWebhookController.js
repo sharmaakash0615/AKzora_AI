@@ -1,8 +1,9 @@
 
-
-
 import { verifyWebhook } from "@clerk/express/webhooks";
+import nodemailer from "nodemailer";
+
 import LoginActivity from "../models/LoginActivity.js";
+import User from "../models/User.js";
 
 // Identify browser from User-Agent
 const getBrowser = (userAgent = "") => {
@@ -88,6 +89,51 @@ const getLocationFromIP = async (ipAddress) => {
     }
 };
 
+// Send security alert email
+const sendSecurityAlert = async ({
+    email,
+    device,
+    browser,
+    ipAddress,
+    location,
+    loginAt
+}) => {
+    const transporter = nodemailer.createTransport({
+        service: "gmail",
+        auth: {
+            user: process.env.SUPPORT_EMAIL,
+            pass: process.env.SUPPORT_EMAIL_PASSWORD
+        }
+    });
+
+    await transporter.sendMail({
+        from: `"Akzora AI Security" <${process.env.SUPPORT_EMAIL}>`,
+        to: email,
+        subject: "New sign-in to your Akzora AI account",
+        text: `
+Hello,
+
+A new sign-in to your Akzora AI account was detected.
+
+Sign-in details:
+
+Device: ${device}
+Browser: ${browser}
+IP Address: ${ipAddress}
+Approximate Location: ${location}
+Login Time: ${loginAt.toLocaleString("en-IN", {
+            timeZone: "Asia/Kolkata"
+        })}
+
+If this was you, no action is required.
+
+If you do not recognize this activity, please secure your account immediately.
+
+Akzora AI Security Team
+        `.trim()
+    });
+};
+
 export const handleClerkWebhook = async (req, res) => {
     try {
         // Verify Clerk webhook signature
@@ -127,37 +173,93 @@ export const handleClerkWebhook = async (req, res) => {
             // Get approximate location
             const location = await getLocationFromIP(ipAddress);
 
-            // Save login activity in MongoDB
-            await LoginActivity.findOneAndUpdate(
-                {
-                    clerkId: user_id,
-                    sessionId: id
-                },
-                {
-                    $set: {
-                        device,
-                        browser,
-                        ipAddress,
-                        location,
-                        loginAt: created_at
-                            ? new Date(created_at)
-                            : new Date()
-                    }
-                },
-                {
-                    upsert: true,
-                    new: true,
-                    setDefaultsOnInsert: true
-                }
-            );
+            const loginAt = created_at
+                ? new Date(created_at)
+                : new Date();
 
-            console.log("Login activity saved:", {
+            // Create a login record only once per session.
+            // The unique compound index prevents duplicate records.
+            let isNewSession = false;
+
+            try {
+                await LoginActivity.create({
+                    clerkId: user_id,
+                    sessionId: id,
+                    device,
+                    browser,
+                    ipAddress,
+                    location,
+                    loginAt
+                });
+
+                isNewSession = true;
+
+            } catch (error) {
+                // Duplicate webhook delivery for an existing session
+                if (error.code === 11000) {
+                    console.log(
+                        "Duplicate login session ignored:",
+                        id
+                    );
+                } else {
+                    throw error;
+                }
+            }
+
+            console.log("Login activity processed:", {
                 sessionId: id,
+                isNewSession,
                 device,
                 browser,
                 ipAddress,
                 location
             });
+
+            // Send security email only for a newly created session
+            if (isNewSession) {
+                try {
+                    const user = await User.findOne({
+                        clerkId: user_id
+                    }).select(
+                        "email notificationPreferences"
+                    );
+
+                    const securityAlertsEnabled =
+                        user?.notificationPreferences?.securityAlerts === true;
+
+                    if (
+                        user?.email &&
+                        securityAlertsEnabled
+                    ) {
+                        await sendSecurityAlert({
+                            email: user.email,
+                            device,
+                            browser,
+                            ipAddress,
+                            location,
+                            loginAt
+                        });
+
+                        console.log(
+                            "Security alert email sent:",
+                            user.email
+                        );
+
+                    } else {
+                        console.log(
+                            "Security alert email skipped:",
+                            "User not found, email unavailable, or security alerts disabled."
+                        );
+                    }
+
+                } catch (emailError) {
+                    // Email failure should not undo login activity
+                    console.error(
+                        "Security Alert Email Error:",
+                        emailError.message
+                    );
+                }
+            }
         }
 
         return res.status(200).json({

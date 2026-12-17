@@ -5,7 +5,9 @@ import {
     getUser,
     setupChatPin,
     verifyChatPin,
-    changeChatPin
+    changeChatPin,
+    updateUserProfile,
+    updateSettingsPreferences
 } from "../controllers/userController.js";
 
 import { protect } from "../middlewares/auth.js";
@@ -26,5 +28,12 @@ userRouter.post("/verify-chat-pin", protect, verifyChatPin);
 
 // Change existing chat PIN
 userRouter.patch("/change-chat-pin", protect, changeChatPin);
+
+// Update user profile
+userRouter.patch("/profile", protect, updateUserProfile);
+
+// Update Settings preferences
+
+userRouter.patch("/settings/preferences", protect, updateSettingsPreferences);
 
 export default userRouter;

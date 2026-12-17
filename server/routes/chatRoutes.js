@@ -1,10 +1,11 @@
 
-
 import express from "express";
 
 import {
     createChat,
     deleteChat,
+    deleteAllChats,
+    exportMyData,
     getChats,
     renameChat,
     updateChatPin,
@@ -23,6 +24,9 @@ chatRouter.use(protect);
 chatRouter.get("/create", createChat);
 chatRouter.get("/get", getChats);
 
+// Export all user data
+chatRouter.get("/export", exportMyData);
+
 // Rename, pin and lock chats
 chatRouter.patch("/rename", renameChat);
 chatRouter.patch("/pin", updateChatPin);
@@ -31,7 +35,10 @@ chatRouter.patch("/lock", lockChat);
 // Unlock a locked chat using PIN
 chatRouter.post("/unlock", unlockChat);
 
-// Delete chat
+// Delete a single chat
 chatRouter.post("/delete", deleteChat);
+
+// Delete all chats of logged-in user
+chatRouter.delete("/delete-all", deleteAllChats);
 
 export default chatRouter;

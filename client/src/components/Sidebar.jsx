@@ -1,6 +1,3 @@
-
-
-
 import React, { useState } from 'react'
 import { useClerk } from '@clerk/react'
 import { useAppContext } from '../context/AppContext'
@@ -582,8 +579,8 @@ const Sidebar = ({ isMenuOpen, setIsMenuOpen }) => {
                                 closeSidebar()
                             }}
                             className="flex-1 flex justify-center items-center
-                            py-2.5 text-white
-                            bg-gradient-to-r from-[#A456F7] to-[#3D81F6]
+                            py-2.5 text-white bg-[var(--accent-color)]
+                            hover:bg-[var(--accent-hover)]
                             text-sm rounded-lg cursor-pointer"
                         >
                             <span className="mr-2 text-xl">+</span>
@@ -599,7 +596,10 @@ const Sidebar = ({ isMenuOpen, setIsMenuOpen }) => {
                             justify-center rounded-lg border
                             border-gray-300 dark:border-white/15
                             hover:bg-gray-100 dark:hover:bg-white/10
-                            ${showSearch ? 'bg-purple-100 dark:bg-purple-500/20' : ''}`}
+                            ${showSearch ? 'ring-1 ring-[var(--accent-color)]' : ''}`}
+                            style={showSearch ? {
+                                backgroundColor: 'color-mix(in srgb, var(--accent-color) 14%, transparent)'
+                            } : undefined}
                             aria-label="Search chats"
                             title="Search chats"
                         >
@@ -860,7 +860,7 @@ const Sidebar = ({ isMenuOpen, setIsMenuOpen }) => {
                                         />
 
                                         <div className="w-9 h-5 bg-gray-400
-                                        rounded-full peer-checked:bg-purple-600
+                                        rounded-full peer-checked:bg-[var(--accent-color)]
                                         transition-all" />
 
                                         <span className="absolute left-1 top-1
@@ -906,7 +906,7 @@ const Sidebar = ({ isMenuOpen, setIsMenuOpen }) => {
                                 />
                             ) : (
                                 <div className="w-9 h-9 rounded-full
-                                bg-gradient-to-br from-purple-500 to-blue-500
+                                bg-[var(--accent-color)]
                                 flex items-center justify-center
                                 text-white font-semibold">
                                     {user?.name?.charAt(0)?.toUpperCase() || 'A'}
@@ -1023,7 +1023,7 @@ const Sidebar = ({ isMenuOpen, setIsMenuOpen }) => {
                             type="submit"
                             disabled={pinLoading}
                             className="w-full mt-6 py-3 rounded-lg text-white
-                            bg-gradient-to-r from-[#A456F7] to-[#3D81F6]
+                            bg-[var(--accent-color)] hover:bg-[var(--accent-hover)]
                             disabled:opacity-50"
                         >
                             {pinLoading
@@ -1042,3 +1042,4 @@ const Sidebar = ({ isMenuOpen, setIsMenuOpen }) => {
 }
 
 export default Sidebar
+

@@ -1,5 +1,3 @@
-
-
 import Chat from "../models/Chat.js";
 import openai from "../configs/openai.js";
 import User from "../models/User.js";
