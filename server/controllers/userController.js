@@ -109,7 +109,6 @@ export const getUser = async (req, res) => {
 };
 
 
-
 // API to setup 6-digit chat PIN
 export const setupChatPin = async (req, res) => {
     try {
@@ -211,6 +210,50 @@ Akzora AI Team`,
     }
 };
 
+
+// API to verify 6-digit chat PIN
+export const verifyChatPin = async (req, res) => {
+    try {
+        const { pin } = req.body;
+
+        if (!/^\d{6}$/.test(pin || "")) {
+            return res.status(400).json({
+                success: false,
+                message: "Enter a valid 6-digit PIN"
+            });
+        }
+
+        const user = await User.findById(req.user._id)
+            .select("+chatPinHash");
+
+        if (!user || !user.chatPinHash) {
+            return res.status(400).json({
+                success: false,
+                message: "Please setup your chat PIN first"
+            });
+        }
+
+        const isMatch = await bcrypt.compare(pin, user.chatPinHash);
+
+        if (!isMatch) {
+            return res.status(401).json({
+                success: false,
+                message: "Incorrect PIN"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "PIN verified successfully"
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
 
 // API to change existing chat PIN
 
