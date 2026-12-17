@@ -108,6 +108,8 @@ export const getUser = async (req, res) => {
     }
 };
 
+
+
 // API to setup 6-digit chat PIN
 export const setupChatPin = async (req, res) => {
     try {
@@ -144,8 +146,57 @@ export const setupChatPin = async (req, res) => {
             });
         }
 
+        // Hash and save PIN
         user.chatPinHash = await bcrypt.hash(pin, 12);
-        await user.save();
+
+        await user.save({
+            validateModifiedOnly: true
+        });
+
+        // Send confirmation email if Email Notifications are enabled
+        if (
+            user.email &&
+            user.notificationPreferences?.emailNotifications === true
+        ) {
+            try {
+                await sendEmail({
+                    to: user.email,
+                    subject: "Chat PIN Setup Successful - Akzora AI",
+                    text: `Hello ${user.name || "User"},
+
+Your 6-digit Chat PIN has been successfully set up on your Akzora AI account.
+
+If you did not perform this action, please review your account security.
+
+For your security, your PIN is not included in this email.
+
+Regards,
+Akzora AI Team`,
+                    html: `
+                        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px;">
+                            <h2 style="color: #333;">Chat PIN Setup Successful</h2>
+
+                            <p>Hello ${user.name || "User"},</p>
+
+                            <p>Your 6-digit Chat PIN has been successfully set up on your Akzora AI account.</p>
+
+                            <p>If you did not perform this action, please review your account security.</p>
+
+                            <p style="color: #666; font-size: 13px;">
+                                For your security, your PIN is not included in this email.
+                            </p>
+
+                            <p>Regards,<br/><strong>Akzora AI Team</strong></p>
+                        </div>
+                    `
+                });
+            } catch (emailError) {
+                console.error(
+                    "Chat PIN setup email failed:",
+                    emailError.message
+                );
+            }
+        }
 
         return res.status(200).json({
             success: true,
@@ -160,49 +211,6 @@ export const setupChatPin = async (req, res) => {
     }
 };
 
-// API to verify 6-digit chat PIN
-export const verifyChatPin = async (req, res) => {
-    try {
-        const { pin } = req.body;
-
-        if (!/^\d{6}$/.test(pin || "")) {
-            return res.status(400).json({
-                success: false,
-                message: "Enter a valid 6-digit PIN"
-            });
-        }
-
-        const user = await User.findById(req.user._id)
-            .select("+chatPinHash");
-
-        if (!user || !user.chatPinHash) {
-            return res.status(400).json({
-                success: false,
-                message: "Please setup your chat PIN first"
-            });
-        }
-
-        const isMatch = await bcrypt.compare(pin, user.chatPinHash);
-
-        if (!isMatch) {
-            return res.status(401).json({
-                success: false,
-                message: "Incorrect PIN"
-            });
-        }
-
-        return res.status(200).json({
-            success: true,
-            message: "PIN verified successfully"
-        });
-
-    } catch (error) {
-        return res.status(500).json({
-            success: false,
-            message: error.message
-        });
-    }
-};
 
 // API to change existing chat PIN
 
