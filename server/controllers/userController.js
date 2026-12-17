@@ -2,6 +2,8 @@ import User from "../models/User.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import Chat from "../models/Chat.js";
+import { sendEmail } from "../services/emailService.js";
+
 
 // Generate JWT
 const generateToken = (id) => {
@@ -203,6 +205,8 @@ export const verifyChatPin = async (req, res) => {
 };
 
 // API to change existing chat PIN
+
+
 export const changeChatPin = async (req, res) => {
     try {
         const { currentPin, newPin, confirmNewPin } = req.body;
@@ -276,7 +280,42 @@ export const changeChatPin = async (req, res) => {
 
         // Hash and save new PIN
         user.chatPinHash = await bcrypt.hash(newPin, 12);
-        await user.save();
+
+        await user.save({
+            validateModifiedOnly: true
+        });
+
+        // Send confirmation email if Email Notifications are enabled
+        if (
+            user.email &&
+            user.notificationPreferences?.emailNotifications === true
+        ) {
+            try {
+                await sendEmail({
+                    to: user.email,
+                    subject: "Your Akzora AI Chat PIN was changed",
+                    text: `
+Hello ${user.name || "User"},
+
+Your Akzora AI Chat PIN was successfully changed.
+
+If you made this change, no further action is required.
+
+If you did not make this change, please review your account security immediately.
+
+For your security, your PIN has not been included in this email.
+
+Akzora AI Security Team
+                    `.trim()
+                });
+
+            } catch (emailError) {
+                console.error(
+                    "Chat PIN Change Email Error:",
+                    emailError.message
+                );
+            }
+        }
 
         return res.status(200).json({
             success: true,
@@ -284,6 +323,8 @@ export const changeChatPin = async (req, res) => {
         });
 
     } catch (error) {
+        console.error("Change Chat PIN Error:", error);
+
         return res.status(500).json({
             success: false,
             message: error.message
@@ -292,10 +333,16 @@ export const changeChatPin = async (req, res) => {
 };
 
 
+
  // API to update user profile
+
 export const updateUserProfile = async (req, res) => {
     try {
         const { name, mobile } = req.body;
+
+        // Store previous profile values
+        const previousName = req.user.name;
+        const previousMobile = req.user.mobile;
 
         // Validate name
         if (name !== undefined) {
@@ -329,7 +376,54 @@ export const updateUserProfile = async (req, res) => {
             req.user.mobile = mobile.trim();
         }
 
-        await req.user.save();
+        // Check whether profile actually changed
+        const nameChanged = previousName !== req.user.name;
+        const mobileChanged = previousMobile !== req.user.mobile;
+
+       await req.user.save({ validateModifiedOnly: true });
+
+        // Send profile update confirmation email
+        if (
+            (nameChanged || mobileChanged) &&
+            req.user.email &&
+            req.user.notificationPreferences?.emailNotifications === true
+        ) {
+            try {
+                const updatedFields = [];
+
+                if (nameChanged) {
+                    updatedFields.push("Name");
+                }
+
+                if (mobileChanged) {
+                    updatedFields.push("Mobile number");
+                }
+
+                await sendEmail({
+                    to: req.user.email,
+                    subject: "Your Akzora AI profile was updated",
+                    text: `
+Hello ${req.user.name},
+
+Your Akzora AI profile has been successfully updated.
+
+Updated information:
+${updatedFields.map(field => `- ${field}`).join("\n")}
+
+If you did not make this change, please review your account security.
+
+Akzora AI Team
+                    `.trim()
+                });
+
+            } catch (emailError) {
+                // Profile update should succeed even if email fails
+                console.error(
+                    "Profile Update Email Error:",
+                    emailError.message
+                );
+            }
+        }
 
         return res.status(200).json({
             success: true,
@@ -353,6 +447,7 @@ export const updateUserProfile = async (req, res) => {
         });
     }
 };
+
 
 
 
